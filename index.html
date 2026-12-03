@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Efek Goresan Tangan (Video & Kamera)</title>
+  <title>Efek Goresan Tangan</title>
   <style>
     body {
       margin: 0;
@@ -13,14 +13,35 @@
       font-family: sans-serif;
       text-align: center;
     }
+    #status {
+      background: #222;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 12px;
+      color: #38bdf8;
+    }
     .controls {
       margin-bottom: 14px;
       display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: center;
+    }
+    input[type="file"] {
+      background: #2563eb;
+      color: white;
+      padding: 10px;
+      border-radius: 8px;
+      width: 90%;
+      max-width: 340px;
+    }
+    .btn-group {
+      display: flex;
       gap: 10px;
       justify-content: center;
-      flex-wrap: wrap;
     }
-    button, label.btn {
+    button {
       padding: 10px 16px;
       font-size: 14px;
       cursor: pointer;
@@ -30,16 +51,14 @@
       color: white;
       font-weight: bold;
     }
-    label.btn { background: #2563eb; }
-    input[type="file"] { display: none; }
     .container {
       position: relative;
       display: inline-block;
-      max-width: 100%;
+      width: 100%;
+      max-width: 480px;
     }
     video {
       width: 100%;
-      max-width: 480px;
       height: auto;
       border-radius: 12px;
       display: block;
@@ -59,25 +78,26 @@
   </style>
 </head>
 <body>
-  <h3>Efek Goresan Luka Hati (Video / Kamera)</h3>
+  <h3>Efek Goresan Luka Hati</h3>
+  <div id="status">⏳ Memuat sistem deteksi tangan...</div>
 
   <div class="controls">
-    <label class="btn">
-      📁 Pilih Video
-      <input type="file" id="videoUpload" accept="video/*" />
-    </label>
-    <button id="camBtn" style="background:#059669;">📷 Pakai Kamera</button>
-    <button id="clearBtn">🧹 Hapus Goresan</button>
+    <input type="file" id="videoUpload" accept="video/*,video/mp4,video/quicktime" />
+    <div class="btn-group">
+      <button id="camBtn" style="background:#059669;">📷 Kamera</button>
+      <button id="clearBtn">🧹 Hapus Goresan</button>
+    </div>
   </div>
 
   <div class="container">
-    <video id="video" playsinline controls></video>
+    <video id="video" playsinline muted controls></video>
     <canvas id="canvas"></canvas>
   </div>
 
   <script type="module">
     import { HandLandmarker, FilesetResolver } from "https://jsdelivr.net";
 
+    const statusEl = document.getElementById("status");
     const video = document.getElementById("video");
     const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
@@ -85,9 +105,9 @@
     const camBtn = document.getElementById("camBtn");
     const clearBtn = document.getElementById("clearBtn");
 
-    let handLandmarker;
+    let handLandmarker = null;
     let prevPoint = null;
-    let animId = null;
+    let lastVideoTime = -1;
 
     function clearCanvas() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -96,23 +116,31 @@
     clearBtn.onclick = clearCanvas;
 
     async function initModel() {
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://jsdelivr.net/wasm"
-      );
-      handLandmarker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: "https://googleapis.com",
-          delegate: "GPU"
-        },
-        runningMode: "VIDEO",
-        numHands: 1
-      });
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://jsdelivr.net/wasm"
+        );
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: "https://googleapis.com",
+            delegate: "CPU"
+          },
+          runningMode: "VIDEO",
+          numHands: 1
+        });
+        statusEl.textContent = "✅ Siap! Silakan pilih video atau buka kamera.";
+        statusEl.style.color = "#4ade80";
+      } catch (err) {
+        statusEl.textContent = "❌ Gagal memuat AI: " + err.message;
+        statusEl.style.color = "#f87171";
+      }
     }
 
-    // Mode 1: Upload File Video
-    videoUpload.onchange = (e) => {
+    videoUpload.addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
+
+      statusEl.textContent = "🎬 Memuat video: " + file.name;
 
       if (video.srcObject) {
         video.srcObject.getTracks().forEach(t => t.stop());
@@ -122,22 +150,35 @@
       video.classList.remove("mirror");
       canvas.classList.remove("mirror");
       video.controls = true;
-      video.src = URL.createObjectURL(file);
-      clearCanvas();
-      video.play();
-    };
 
-    // Mode 2: Kamera Live
+      const fileURL = URL.createObjectURL(file);
+      video.src = fileURL;
+      video.load();
+      clearCanvas();
+
+      video.onloadedmetadata = () => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        statusEl.textContent = "▶️ Tekan Play pada video jika belum jalan otomatis.";
+        video.play().catch(() => {});
+      };
+    });
+
     camBtn.onclick = async () => {
-      video.src = "";
-      video.controls = false;
-      video.classList.add("mirror");
-      canvas.classList.add("mirror");
-      clearCanvas();
+      try {
+        video.src = "";
+        video.controls = false;
+        video.classList.add("mirror");
+        canvas.classList.add("mirror");
+        clearCanvas();
 
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
-      video.srcObject = stream;
-      video.play();
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+        video.srcObject = stream;
+        await video.play();
+        statusEl.textContent = "📷 Kamera aktif! Gerakkan jari telunjuk.";
+      } catch (err) {
+        statusEl.textContent = "❌ Kamera ditolak/error: " + err.message;
+      }
     };
 
     function processFrame() {
@@ -147,40 +188,35 @@
           canvas.height = video.videoHeight;
         }
 
-        const results = handLandmarker.detectForVideo(video, performance.now());
+        if (video.currentTime !== lastVideoTime) {
+          lastVideoTime = video.currentTime;
+          const results = handLandmarker.detectForVideo(video, performance.now());
 
-        if (results.landmarks && results.landmarks.length > 0) {
-          const indexTip = results.landmarks[0][8]; // Ujung jari telunjuk
-          const x = indexTip.x * canvas.width;
-          const y = indexTip.y * canvas.height;
+          if (results.landmarks && results.landmarks.length > 0) {
+            const indexTip = results.landmarks[0][8];
+            const x = indexTip.x * canvas.width;
+            const y = indexTip.y * canvas.height;
 
-          if (prevPoint) {
-            // Efek goresan utama + bayangan
-            ctx.strokeStyle = "rgba(225, 29, 72, 0.95)";
-            ctx.lineWidth = 6;
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.moveTo(prevPoint.x, prevPoint.y);
-            ctx.lineTo(x, y);
-            ctx.stroke();
-
-            ctx.strokeStyle = "rgba(120, 0, 20, 0.6)";
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(prevPoint.x + 4, prevPoint.y + 4);
-            ctx.lineTo(x + 4, y + 4);
-            ctx.stroke();
+            if (prevPoint) {
+              ctx.strokeStyle = "rgba(225, 29, 72, 0.95)";
+              ctx.lineWidth = 6;
+              ctx.lineCap = "round";
+              ctx.beginPath();
+              ctx.moveTo(prevPoint.x, prevPoint.y);
+              ctx.lineTo(x, y);
+              ctx.stroke();
+            }
+            prevPoint = { x, y };
+          } else {
+            prevPoint = null;
           }
-          prevPoint = { x, y };
-        } else {
-          prevPoint = null;
         }
       }
-      animId = requestAnimationFrame(processFrame);
+      requestAnimationFrame(processFrame);
     }
 
     initModel().then(() => {
-      processFrame();
+      requestAnimationFrame(processFrame);
     });
   </script>
 </body>
