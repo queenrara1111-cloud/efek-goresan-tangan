@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Efek Goresan Tangan Web</title>
+  <style>
+    body { margin: 0; background: #111; color: #fff; font-family: sans-serif; text-align: center; }
+    .container { position: relative; display: inline-block; max-width: 100vw; }
+    video, canvas { position: absolute; top: 0; left: 0; transform: scaleX(-1); border-radius: 12px; }
+    video { position: relative; width: 100%; max-width: 640px; height: auto; }
+    canvas { width: 100%; height: 100%; pointer-events: none; }
+    button { margin-top: 12px; padding: 10px 20px; font-size: 16px; cursor: pointer; border-radius: 8px; border: none; background: #e11d48; color: white; }
+  </style>
+</head>
+<body>
+  <h3>Gerakkan Jari Telunjuk untuk Menggores</h3>
+  <div class="container">
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="canvas"></canvas>
+  </div>
+  <br />
+  <button id="clearBtn">Hapus Goresan</button>
+
+  <script type="module">
+    import { HandLandmarker, FilesetResolver } from "https://jsdelivr.net";
+
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const clearBtn = document.getElementById("clearBtn");
+
+    let handLandmarker;
+    let prevPoint = null;
+
+    clearBtn.onclick = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      prevPoint = null;
+    };
+
+    async function init() {
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://jsdelivr.net/wasm"
+      );
+      handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: "https://googleapis.com",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numHands: 1
+      });
+
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      video.srcObject = stream;
+      video.addEventListener("loadeddata", predict);
+    }
+
+    function predict() {
+      if (canvas.width !== video.videoWidth) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      }
+
+      const results = handLandmarker.detectForVideo(video, performance.now());
+
+      if (results.landmarks && results.landmarks.length > 0) {
+        const indexTip = results.landmarks[0][8];
+        const x = indexTip.x * canvas.width;
+        const y = indexTip.y * canvas.height;
+
+        if (prevPoint) {
+          ctx.strokeStyle = "rgba(225, 29, 72, 0.9)";
+          ctx.lineWidth = 6;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(prevPoint.x, prevPoint.y);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        }
+        prevPoint = { x, y };
+      } else {
+        prevPoint = null;
+      }
+
+      requestAnimationFrame(predict);
+    }
+
+    init();
+  </script>
+</body>
+</html>
