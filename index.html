@@ -3,42 +3,99 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Efek Goresan Tangan Web</title>
+  <title>Efek Goresan Tangan (Video & Kamera)</title>
   <style>
-    body { margin: 0; background: #111; color: #fff; font-family: sans-serif; text-align: center; }
-    .container { position: relative; display: inline-block; max-width: 100vw; }
-    video, canvas { position: absolute; top: 0; left: 0; transform: scaleX(-1); border-radius: 12px; }
-    video { position: relative; width: 100%; max-width: 640px; height: auto; }
-    canvas { width: 100%; height: 100%; pointer-events: none; }
-    button { margin-top: 12px; padding: 10px 20px; font-size: 16px; cursor: pointer; border-radius: 8px; border: none; background: #e11d48; color: white; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #111;
+      color: #fff;
+      font-family: sans-serif;
+      text-align: center;
+    }
+    .controls {
+      margin-bottom: 14px;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    button, label.btn {
+      padding: 10px 16px;
+      font-size: 14px;
+      cursor: pointer;
+      border-radius: 8px;
+      border: none;
+      background: #e11d48;
+      color: white;
+      font-weight: bold;
+    }
+    label.btn { background: #2563eb; }
+    input[type="file"] { display: none; }
+    .container {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+    }
+    video {
+      width: 100%;
+      max-width: 480px;
+      height: auto;
+      border-radius: 12px;
+      display: block;
+      background: #000;
+    }
+    video.mirror, canvas.mirror {
+      transform: scaleX(-1);
+    }
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
-  <h3>Gerakkan Jari Telunjuk untuk Menggores</h3>
+  <h3>Efek Goresan Luka Hati (Video / Kamera)</h3>
+
+  <div class="controls">
+    <label class="btn">
+      📁 Pilih Video
+      <input type="file" id="videoUpload" accept="video/*" />
+    </label>
+    <button id="camBtn" style="background:#059669;">📷 Pakai Kamera</button>
+    <button id="clearBtn">🧹 Hapus Goresan</button>
+  </div>
+
   <div class="container">
-    <video id="webcam" autoplay playsinline></video>
+    <video id="video" playsinline controls></video>
     <canvas id="canvas"></canvas>
   </div>
-  <br />
-  <button id="clearBtn">Hapus Goresan</button>
 
   <script type="module">
     import { HandLandmarker, FilesetResolver } from "https://jsdelivr.net";
 
-    const video = document.getElementById("webcam");
+    const video = document.getElementById("video");
     const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
+    const videoUpload = document.getElementById("videoUpload");
+    const camBtn = document.getElementById("camBtn");
     const clearBtn = document.getElementById("clearBtn");
 
     let handLandmarker;
     let prevPoint = null;
+    let animId = null;
 
-    clearBtn.onclick = () => {
+    function clearCanvas() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       prevPoint = null;
-    };
+    }
+    clearBtn.onclick = clearCanvas;
 
-    async function init() {
+    async function initModel() {
       const vision = await FilesetResolver.forVisionTasks(
         "https://jsdelivr.net/wasm"
       );
@@ -50,43 +107,81 @@
         runningMode: "VIDEO",
         numHands: 1
       });
+    }
+
+    // Mode 1: Upload File Video
+    videoUpload.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach(t => t.stop());
+        video.srcObject = null;
+      }
+
+      video.classList.remove("mirror");
+      canvas.classList.remove("mirror");
+      video.controls = true;
+      video.src = URL.createObjectURL(file);
+      clearCanvas();
+      video.play();
+    };
+
+    // Mode 2: Kamera Live
+    camBtn.onclick = async () => {
+      video.src = "";
+      video.controls = false;
+      video.classList.add("mirror");
+      canvas.classList.add("mirror");
+      clearCanvas();
 
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
       video.srcObject = stream;
-      video.addEventListener("loadeddata", predict);
-    }
+      video.play();
+    };
 
-    function predict() {
-      if (canvas.width !== video.videoWidth) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-      }
-
-      const results = handLandmarker.detectForVideo(video, performance.now());
-
-      if (results.landmarks && results.landmarks.length > 0) {
-        const indexTip = results.landmarks[0][8];
-        const x = indexTip.x * canvas.width;
-        const y = indexTip.y * canvas.height;
-
-        if (prevPoint) {
-          ctx.strokeStyle = "rgba(225, 29, 72, 0.9)";
-          ctx.lineWidth = 6;
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(prevPoint.x, prevPoint.y);
-          ctx.lineTo(x, y);
-          ctx.stroke();
+    function processFrame() {
+      if (handLandmarker && !video.paused && !video.ended && video.videoWidth > 0) {
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
         }
-        prevPoint = { x, y };
-      } else {
-        prevPoint = null;
-      }
 
-      requestAnimationFrame(predict);
+        const results = handLandmarker.detectForVideo(video, performance.now());
+
+        if (results.landmarks && results.landmarks.length > 0) {
+          const indexTip = results.landmarks[0][8]; // Ujung jari telunjuk
+          const x = indexTip.x * canvas.width;
+          const y = indexTip.y * canvas.height;
+
+          if (prevPoint) {
+            // Efek goresan utama + bayangan
+            ctx.strokeStyle = "rgba(225, 29, 72, 0.95)";
+            ctx.lineWidth = 6;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(prevPoint.x, prevPoint.y);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+
+            ctx.strokeStyle = "rgba(120, 0, 20, 0.6)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(prevPoint.x + 4, prevPoint.y + 4);
+            ctx.lineTo(x + 4, y + 4);
+            ctx.stroke();
+          }
+          prevPoint = { x, y };
+        } else {
+          prevPoint = null;
+        }
+      }
+      animId = requestAnimationFrame(processFrame);
     }
 
-    init();
+    initModel().then(() => {
+      processFrame();
+    });
   </script>
 </body>
 </html>
